@@ -1,47 +1,36 @@
-# Pianomaps — versão com migração de contas, Google e Apple
+# Pianomaps
 
-## O que mudou
-- **As contas antigas NÃO são apagadas.** Email, nome de utilizador, descrição e foto de perfil ficam como estão.
-  Os pianos, avaliações e locais visitados antigos são copiados para o sistema novo (pianos antigos pendentes passam a pianos normais, vermelhos até 10 contas os confirmarem).
-- **Migração de conta antiga:** na primeira vez que uma conta antiga entra, aparece um ecrã a pedir uma **palavra-passe nova** (mínimo 8 caracteres). Só depois se pode usar o site. A palavra-passe antiga continua a servir para entrar nessa primeira vez.
-- **Criar conta / entrar com Google e Apple.** Os botões aparecem sozinhos assim que ativares cada um no Supabase (passos abaixo). Quem entrar com Google ou Apple usando o mesmo email de uma conta antiga fica ligado a essa conta.
-- Contas novas (email, Google ou Apple) já nascem migradas.
+Pianos, escolas de piano e lojas de pianos de todo o mundo, com contas, música clássica e confirmação pela comunidade.
 
-## Passo 1 — Base de dados (obrigatório)
-Supabase → **SQL Editor → New query** → cola o conteúdo de `supabase-migracao.sql` → **Run**.
-Seguro: não apaga contas. Podes voltar a corrê-lo sem duplicar nada. **Não uses os ficheiros `supabase-1-limpar.sql` / `supabase-2-criar.sql` das versões anteriores** (o primeiro apaga as contas).
-As tabelas antigas ficam guardadas como cópia de segurança (fechadas à API); podes apagá-las quando tiveres a certeza de que está tudo bem.
+## Tipos de local (cada um com o seu símbolo no mapa)
+Ao adicionar, escolhe **Piano**, **Escola de piano** ou **Loja de pianos**. O pino mostra o símbolo do tipo (teclas, capelo, saco de loja) e a cor diz o estado: **vermelho** = por confirmar, **verde** = confirmado (10 contas responderam "Sim" ou o dono verificou).
+Na legenda do mapa, toca num tipo para esconder ou mostrar esses pinos.
 
-## Passo 2 — Autenticação (Supabase → Authentication)
-- **Sign In / Providers → Email → desliga "Confirm email"** (senão o Supabase só envia uns poucos emails por hora).
-- **URL Configuration:** *Site URL* e *Redirect URLs* = `https://topsbusinesspt-lab.github.io/pianomaps/`
+## O dono / administrador
+É a conta com o email **franciscodellazaro.eec@gmail.com**. Fica automaticamente com o nome **Francisco Lázaro** (que mais ninguém pode usar) e com o **Painel de admin** no menu da conta. É o servidor que decide isto, a partir do email; não há forma de alguém se tornar admin pelo site.
+Pode: **verificar** qualquer piano (fica verde logo, sem esperar pelos 10 votos) ou remover a verificação, **verificar todos** de uma vez, **editar** (nome, descrição, tipo, posição, foto) e **eliminar** qualquer piano, **eliminar comentários** de qualquer pessoa, **ver todas as contas** (nome, email, data de criação, última entrada, nº de pianos e avaliações), **editar contas** (nome, descrição, remover foto) e **eliminar contas** (os pianos dela ficam no mapa, sem dono).
 
-## Passo 3 — Google (grátis)
-1. https://console.cloud.google.com → cria um projeto.
-2. **APIs e serviços → Ecrã de consentimento OAuth**: tipo *Externo*, nome *Pianomaps*, o teu email. Em *Domínios autorizados* acrescenta `supabase.co`. No fim **publica a app** (senão só as pessoas da lista de teste conseguem entrar).
-3. **Credenciais → Criar credenciais → ID de cliente OAuth → Aplicação Web**:
-   - *Origens JavaScript autorizadas:* `https://topsbusinesspt-lab.github.io`
-   - *URIs de redirecionamento autorizados:* `https://oonhxwluuiujuugcqgym.supabase.co/auth/v1/callback`
-4. Copia o **ID de cliente** e o **Segredo do cliente**.
-5. Supabase → **Authentication → Sign In / Providers → Google** → liga → cola os dois → **Save**.
-O botão "Continuar com o Google" aparece no site em poucos minutos.
+> **Importante:** cria a conta do dono LOGO depois de correres o SQL e antes de divulgares o site. Com a confirmação por email desligada, quem se registasse primeiro com esse email ficaria como dono. Depois de a conta existir, ninguém mais a pode criar.
 
-## Passo 4 — Apple (precisa de conta Apple Developer paga, 99 USD/ano)
-1. https://developer.apple.com/account → **Certificates, Identifiers & Profiles**.
-2. **Identifiers → App IDs**: cria um App ID e ativa *Sign in with Apple*.
-3. **Identifiers → Services IDs**: cria um (por exemplo `com.pianomaps.web`), ativa *Sign in with Apple* → **Configure**:
-   - *Primary App ID:* o do passo anterior
-   - *Domains:* `oonhxwluuiujuugcqgym.supabase.co`
-   - *Return URLs:* `https://oonhxwluuiujuugcqgym.supabase.co/auth/v1/callback`
-4. **Keys**: cria uma chave com *Sign in with Apple*, descarrega o ficheiro `.p8` (só dá para descarregar uma vez!) e anota o **Key ID**. O **Team ID** está no canto superior direito da página.
-5. No computador, na pasta deste projeto, com o Node instalado:
-   `node apple-secret.mjs TEAM_ID KEY_ID SERVICES_ID AuthKey_XXXXXXXX.p8`
-   Imprime um texto comprido (o "segredo"). **Dura 6 meses**: volta a gerar e a colar antes de expirar.
-6. Supabase → **Authentication → Sign In / Providers → Apple** → liga → *Client IDs* = o Services ID, *Secret Key* = o texto do passo 5 → **Save**.
+## Instalar (por ordem)
+1. **Supabase → SQL Editor → New query:** cola o `supabase-migracao.sql` e carrega em **Run**. Não apaga contas e pode ser corrido mais vezes. Mantém as contas antigas (que pedem uma palavra-passe nova na primeira entrada) e copia os pianos, avaliações e locais visitados antigos.
+2. **Supabase → Authentication:** em *Sign In / Providers → Email* desliga **Confirm email**; em *URL Configuration* mete `https://topsbusinesspt-lab.github.io/pianomaps/` em *Site URL* e *Redirect URLs*.
+3. **GitHub:** descompacta o zip, entra na pasta e carrega tudo (incluindo `assets` e `icons`) em *Add file → Upload files → Commit changes*. Abre o site numa janela anónima.
+4. **Cria já a conta do dono** no site, com o email do dono (ou entra, se já a tinhas). Se for uma conta antiga, vai pedir a palavra-passe nova.
+5. (Opcional) Google e Apple: ver abaixo.
 
-## Passo 5 — Site
-Descompacta o zip, entra na pasta e carrega tudo (incluindo `assets` e `icons`) no GitHub: **Add file → Upload files → Commit changes**. Abre o site numa janela anónima.
+## Google (grátis)
+1. https://console.cloud.google.com → cria um projeto → **Ecrã de consentimento OAuth** (Externo, nome *Pianomaps*, domínio autorizado `supabase.co`) e **publica a app**.
+2. **Credenciais → ID de cliente OAuth → Aplicação Web**: origem `https://topsbusinesspt-lab.github.io`, redirecionamento `https://oonhxwluuiujuugcqgym.supabase.co/auth/v1/callback`.
+3. Supabase → **Authentication → Sign In / Providers → Google**: liga e cola o ID e o segredo.
 
-## Gerir
-Sem painel de admin. Apagar um piano ou comentário: Supabase → **Table Editor** → `places` / `place_reviews`. Ver ou apagar contas: **Authentication → Users**.
-Os menus do Google, da Apple e do Supabase mudam de vez em quando; se algum nome for diferente, procura o equivalente.
+## Apple (precisa de conta Apple Developer paga, 99 USD/ano)
+1. developer.apple.com → **Identifiers**: cria um **App ID** com *Sign in with Apple* e um **Services ID** (ex.: `com.pianomaps.web`) com domínio `oonhxwluuiujuugcqgym.supabase.co` e retorno `https://oonhxwluuiujuugcqgym.supabase.co/auth/v1/callback`.
+2. **Keys**: cria uma chave com *Sign in with Apple*, descarrega o `.p8` (só uma vez) e anota o Key ID. O Team ID está no canto superior direito.
+3. `node apple-secret.mjs TEAM_ID KEY_ID SERVICES_ID AuthKey_XXXX.p8` gera o segredo (dura 6 meses).
+4. Supabase → **Authentication → Sign In / Providers → Apple**: liga, Client IDs = o Services ID, Secret Key = o segredo gerado.
+Os botões do Google e da Apple só aparecem no site depois de os ativares no Supabase.
+
+## Notas
+- A música vem do Wikimedia Commons (domínio público ou licenças livres); os créditos estão no botão "Créditos da música" do rádio.
+- Os menus do Google, da Apple e do Supabase mudam de vez em quando; se um nome for diferente, procura o equivalente.

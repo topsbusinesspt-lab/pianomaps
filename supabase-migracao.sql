@@ -2,6 +2,7 @@
 -- Seguro: NÃO apaga contas. Mantém as contas, nomes de utilizador, fotos de perfil e descrições que já existem
 -- e copia os pianos, avaliações e locais visitados antigos para o sistema novo.
 -- Podes voltar a correr este ficheiro sempre que quiseres (nada é copiado ou apagado duas vezes).
+-- O DONO (administrador) é a conta com o email franciscodellazaro.eec@gmail.com. Cria essa conta logo depois de correres isto.
 -- Como usar: Supabase > SQL Editor > New query > cola tudo > Run.
 
 create or replace function public.norm(t text) returns text language sql immutable as
@@ -63,6 +64,34 @@ alter table public.profiles
   add column if not exists created_at timestamptz not null default now(),
   add column if not exists migrated_at timestamptz;
 
+alter table public.profiles add column if not exists is_admin boolean not null default false;
+
+-- ADMINISTRADOR: é decidido pelo servidor, a partir do email da conta. Ninguém o pode ativar à mão.
+create or replace function public.owner_email() returns text language sql immutable as
+$$ select 'franciscodellazaro.eec@gmail.com'::text $$;
+create or replace function public.is_owner(em text) returns boolean language sql stable as
+$$ select lower(em) = lower(public.owner_email()) $$;
+grant execute on function public.is_owner(text) to anon, authenticated;
+create or replace function public.is_admin() returns boolean language sql stable security definer set search_path = public as
+$$ select coalesce((select is_admin from profiles where id = auth.uid()), false) $$;
+grant execute on function public.is_admin() to anon, authenticated;
+
+-- o dono tem sempre o nome "Francisco Lázaro" e ninguém mais o pode usar
+create or replace function public.guard_profile() returns trigger language plpgsql security definer set search_path = public as $$
+declare em text; owner boolean;
+begin
+  select email into em from auth.users where id = new.id;
+  owner := lower(coalesce(em, '')) = lower(public.owner_email());
+  new.is_admin := owner;
+  if owner then new.username := 'Francisco Lázaro'; end if;
+  if public.norm(new.username) = public.norm('Francisco Lázaro') and not owner then
+    raise exception 'reserved_name';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_profile on public.profiles;
+create trigger guard_profile before insert or update on public.profiles for each row execute function public.guard_profile();
+
 -- perfil automático para contas novas (email, Google ou Apple). As contas novas já nascem "migradas".
 create or replace function public.handle_new_user() returns trigger language plpgsql security definer set search_path = public as $$
 declare base text; nm text; n int := 0;
@@ -75,7 +104,7 @@ begin
     begin
       insert into profiles(id, username, migrated_at) values (new.id, nm, now());
       exit;
-    exception when unique_violation then
+    exception when unique_violation or raise_exception then
       n := n + 1; nm := left(base, 24) || n::text;
       if n > 50 then raise; end if;
     end;
@@ -97,13 +126,20 @@ begin
       begin
         insert into public.profiles(id, username) values (u.id, nm);
         exit;
-      exception when unique_violation then
+      exception when unique_violation or raise_exception then
         n := n + 1; nm := left(base, 24) || n::text;
         if n > 50 then raise; end if;
       end;
     end loop;
   end loop;
 end $$;
+
+-- se a conta do dono já existe (conta antiga), passa já a administradora e a chamar-se "Francisco Lázaro"
+update public.profiles p set username = left(p.username, 24) || '2'
+  where p.username_key = public.norm('Francisco Lázaro')
+    and not exists (select 1 from auth.users u where u.id = p.id and lower(u.email) = lower(public.owner_email()));
+update public.profiles p set username = p.username
+  where exists (select 1 from auth.users u where u.id = p.id and lower(u.email) = lower(public.owner_email()));
 
 -- ============ 4) PIANOS, VOTOS, AVALIAÇÕES, VISITADOS (sistema novo) ============
 create table if not exists public.places(
@@ -114,8 +150,13 @@ create table if not exists public.places(
   photo_url text,
   lat double precision not null check (lat between -90 and 90),
   lng double precision not null check (lng between -180 and 180),
+  kind text not null default 'piano' check (kind in ('piano','school','shop')),   -- piano | escola de piano | loja de pianos
+  verified boolean not null default false,                                        -- verificado pelo dono
   created_at timestamptz not null default now()
 );
+alter table public.places
+  add column if not exists kind text not null default 'piano' check (kind in ('piano','school','shop')),
+  add column if not exists verified boolean not null default false;
 create table if not exists public.place_votes(
   place_id uuid not null references public.places(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
@@ -210,14 +251,16 @@ drop policy if exists "profiles insert"     on public.profiles;
 drop policy if exists "profiles update"     on public.profiles;
 create policy "profiles read"   on public.profiles for select using (true);
 create policy "profiles insert" on public.profiles for insert to authenticated with check (id = auth.uid());
-create policy "profiles update" on public.profiles for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+create policy "profiles update" on public.profiles for update to authenticated using (id = auth.uid() or public.is_admin()) with check (id = auth.uid() or public.is_admin());
 
 drop policy if exists "places read"   on public.places;
 drop policy if exists "places insert" on public.places;
 drop policy if exists "places delete" on public.places;
 create policy "places read"   on public.places for select using (true);
-create policy "places insert" on public.places for insert to authenticated with check (user_id = auth.uid());
-create policy "places delete" on public.places for delete to authenticated using (user_id = auth.uid());
+drop policy if exists "places update" on public.places;
+create policy "places insert" on public.places for insert to authenticated with check (user_id = auth.uid() and (verified = false or public.is_admin()));
+create policy "places update" on public.places for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "places delete" on public.places for delete to authenticated using (user_id = auth.uid() or public.is_admin());
 
 drop policy if exists "votes read own" on public.place_votes;
 drop policy if exists "votes insert"   on public.place_votes;
@@ -231,13 +274,13 @@ drop policy if exists "reviews delete" on public.place_reviews;
 create policy "reviews read"   on public.place_reviews for select using (true);
 create policy "reviews insert" on public.place_reviews for insert to authenticated with check (user_id = auth.uid());
 create policy "reviews update" on public.place_reviews for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy "reviews delete" on public.place_reviews for delete to authenticated using (user_id = auth.uid());
+create policy "reviews delete" on public.place_reviews for delete to authenticated using (user_id = auth.uid() or public.is_admin());
 
 drop policy if exists "visits read"   on public.visits;
 drop policy if exists "visits insert" on public.visits;
 drop policy if exists "visits delete" on public.visits;
 create policy "visits read"   on public.visits for select using (
-  user_id = auth.uid() or exists (select 1 from public.profiles p where p.id = visits.user_id and p.show_visited));
+  user_id = auth.uid() or public.is_admin() or exists (select 1 from public.profiles p where p.id = visits.user_id and p.show_visited));
 create policy "visits insert" on public.visits for insert to authenticated with check (user_id = auth.uid());
 create policy "visits delete" on public.visits for delete to authenticated using (user_id = auth.uid());
 
@@ -245,11 +288,43 @@ grant usage on schema public to anon, authenticated;
 grant select on public.profiles, public.places, public.place_reviews, public.visits, public.place_stats to anon, authenticated;
 grant insert, update on public.profiles to authenticated;
 grant insert, delete on public.places, public.visits to authenticated;
+grant update on public.places to authenticated;   -- só o administrador passa a regra de segurança
 revoke all on public.place_votes from anon;
 grant select, insert on public.place_votes to authenticated;
 grant insert, update, delete on public.place_reviews to authenticated;
 
--- ============ 7) FOTOS ============
+-- ============ 7) FUNÇÕES DO ADMINISTRADOR ============
+-- lista de todas as contas (com email); só funciona para o administrador
+create or replace function public.admin_users()
+returns table(user_id uuid, email text, created_at timestamptz, last_sign_in_at timestamptz, username text, pianos int, reviews int)
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin'; end if;
+  return query
+    select u.id, u.email::text, u.created_at, u.last_sign_in_at, p.username,
+           (select count(*)::int from places x where x.user_id = u.id),
+           (select count(*)::int from place_reviews r where r.user_id = u.id)
+    from auth.users u left join profiles p on p.id = u.id
+    order by u.created_at desc;
+end $$;
+-- apagar uma conta (os pianos dela ficam no mapa, sem dono)
+create or replace function public.admin_delete_user(target uuid) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'not_admin'; end if;
+  if target = auth.uid() then raise exception 'cannot_delete_self'; end if;
+  begin
+    delete from auth.users where id = target;
+  exception when foreign_key_violation then
+    delete from storage.objects where (storage.foldername(name))[1] = target::text;
+    delete from auth.users where id = target;
+  end;
+end $$;
+revoke all on function public.admin_users() from public, anon;
+revoke all on function public.admin_delete_user(uuid) from public, anon;
+grant execute on function public.admin_users() to authenticated;
+grant execute on function public.admin_delete_user(uuid) to authenticated;
+
+-- ============ 8) FOTOS ============
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
   values ('photos', 'photos', true, 2097152, array['image/jpeg'])
   on conflict (id) do update set public = true, file_size_limit = 2097152, allowed_mime_types = array['image/jpeg'];
@@ -264,4 +339,4 @@ create policy "photos read"       on storage.objects for select using (bucket_id
 create policy "photos upload own" on storage.objects for insert to authenticated
   with check (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
 create policy "photos delete own" on storage.objects for delete to authenticated
-  using (bucket_id = 'photos' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'photos' and ((storage.foldername(name))[1] = auth.uid()::text or public.is_admin()));
