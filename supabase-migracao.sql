@@ -26,6 +26,7 @@ drop function if exists public.owner_email() cascade;
 drop function if exists public.is_owner(text) cascade;
 drop function if exists public.delete_my_place(uuid, text) cascade;
 drop function if exists public.delete_my_review(uuid, text) cascade;
+drop function if exists public.admin_users() cascade;
 
 -- ============ 2) pôr de lado tabelas com estrutura antiga (ficam guardadas como "legacy_...") ============
 do $$ begin
@@ -76,6 +77,11 @@ create or replace function public.is_admin() returns boolean language sql stable
 $$ select coalesce((select is_admin from profiles where id = auth.uid()), false) $$;
 grant execute on function public.is_admin() to anon, authenticated;
 
+-- CONVIDADO: sessão anónima (sem conta). Pode adicionar pianos, mas não confirmar, avaliar, comentar nem marcar visitas.
+create or replace function public.is_guest() returns boolean language sql stable as
+$$ select coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) $$;
+grant execute on function public.is_guest() to anon, authenticated;
+
 -- o dono tem sempre o nome "Francisco Lázaro" e ninguém mais o pode usar
 create or replace function public.guard_profile() returns trigger language plpgsql security definer set search_path = public as $$
 declare em text; owner boolean;
@@ -94,8 +100,19 @@ create trigger guard_profile before insert or update on public.profiles for each
 
 -- perfil automático para contas novas (email, Google ou Apple). As contas novas já nascem "migradas".
 create or replace function public.handle_new_user() returns trigger language plpgsql security definer set search_path = public as $$
-declare base text; nm text; n int := 0;
+declare base text; nm text; n int := 0; guest boolean := coalesce((to_jsonb(new) ->> 'is_anonymous')::boolean, false);
 begin
+  if guest then                      -- convidado: "Termo" + número aleatório (ex.: Termo48213)
+    loop
+      begin
+        insert into profiles(id, username, migrated_at) values (new.id, 'Termo' || (10000 + floor(random() * 90000))::int, now());
+        exit;
+      exception when unique_violation then
+        n := n + 1; if n > 50 then raise; end if;
+      end;
+    end loop;
+    return new;
+  end if;
   base := left(coalesce(nullif(trim(new.raw_user_meta_data->>'name'), ''), nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
                         nullif(split_part(coalesce(new.email, ''), '@', 1), ''), 'user'), 24);
   if char_length(base) < 3 then base := base || 'user'; end if;
@@ -179,6 +196,16 @@ create table if not exists public.visits(
   created_at timestamptz not null default now(),
   primary key (user_id, place_id)
 );
+
+create or replace function public.limit_guest_places() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if public.is_guest() and (select count(*) from places where user_id = new.user_id) >= 5 then
+    raise exception 'guest_limit';
+  end if;
+  return new;
+end $$;
+drop trigger if exists limit_guest_places on public.places;
+create trigger limit_guest_places before insert on public.places for each row execute function public.limit_guest_places();
 
 create or replace function public.block_self_vote() returns trigger language plpgsql security definer set search_path = public as $$
 begin
@@ -265,15 +292,15 @@ create policy "places delete" on public.places for delete to authenticated using
 drop policy if exists "votes read own" on public.place_votes;
 drop policy if exists "votes insert"   on public.place_votes;
 create policy "votes read own" on public.place_votes for select to authenticated using (user_id = auth.uid());
-create policy "votes insert"   on public.place_votes for insert to authenticated with check (user_id = auth.uid());
+create policy "votes insert"   on public.place_votes for insert to authenticated with check (user_id = auth.uid() and not public.is_guest());
 
 drop policy if exists "reviews read"   on public.place_reviews;
 drop policy if exists "reviews insert" on public.place_reviews;
 drop policy if exists "reviews update" on public.place_reviews;
 drop policy if exists "reviews delete" on public.place_reviews;
 create policy "reviews read"   on public.place_reviews for select using (true);
-create policy "reviews insert" on public.place_reviews for insert to authenticated with check (user_id = auth.uid());
-create policy "reviews update" on public.place_reviews for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+create policy "reviews insert" on public.place_reviews for insert to authenticated with check (user_id = auth.uid() and not public.is_guest());
+create policy "reviews update" on public.place_reviews for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid() and not public.is_guest());
 create policy "reviews delete" on public.place_reviews for delete to authenticated using (user_id = auth.uid() or public.is_admin());
 
 drop policy if exists "visits read"   on public.visits;
@@ -281,7 +308,7 @@ drop policy if exists "visits insert" on public.visits;
 drop policy if exists "visits delete" on public.visits;
 create policy "visits read"   on public.visits for select using (
   user_id = auth.uid() or public.is_admin() or exists (select 1 from public.profiles p where p.id = visits.user_id and p.show_visited));
-create policy "visits insert" on public.visits for insert to authenticated with check (user_id = auth.uid());
+create policy "visits insert" on public.visits for insert to authenticated with check (user_id = auth.uid() and not public.is_guest());
 create policy "visits delete" on public.visits for delete to authenticated using (user_id = auth.uid());
 
 grant usage on schema public to anon, authenticated;
@@ -296,14 +323,15 @@ grant insert, update, delete on public.place_reviews to authenticated;
 -- ============ 7) FUNÇÕES DO ADMINISTRADOR ============
 -- lista de todas as contas (com email); só funciona para o administrador
 create or replace function public.admin_users()
-returns table(user_id uuid, email text, created_at timestamptz, last_sign_in_at timestamptz, username text, pianos int, reviews int)
+returns table(user_id uuid, email text, created_at timestamptz, last_sign_in_at timestamptz, username text, pianos int, reviews int, is_guest boolean)
 language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_admin() then raise exception 'not_admin'; end if;
   return query
     select u.id, u.email::text, u.created_at, u.last_sign_in_at, p.username,
            (select count(*)::int from places x where x.user_id = u.id),
-           (select count(*)::int from place_reviews r where r.user_id = u.id)
+           (select count(*)::int from place_reviews r where r.user_id = u.id),
+           coalesce((to_jsonb(u) ->> 'is_anonymous')::boolean, false)
     from auth.users u left join profiles p on p.id = u.id
     order by u.created_at desc;
 end $$;

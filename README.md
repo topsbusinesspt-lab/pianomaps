@@ -1,36 +1,43 @@
 # Pianomaps
 
-Pianos, escolas de piano e lojas de pianos de todo o mundo, com contas, música clássica e confirmação pela comunidade.
+Pianos, escolas de piano e lojas de pianos de todo o mundo, com contas, modo de convidado, música clássica e confirmação pela comunidade.
 
-## Tipos de local (cada um com o seu símbolo no mapa)
-Ao adicionar, escolhe **Piano**, **Escola de piano** ou **Loja de pianos**. O pino mostra o símbolo do tipo (teclas, capelo, saco de loja) e a cor diz o estado: **vermelho** = por confirmar, **verde** = confirmado (10 contas responderam "Sim" ou o dono verificou).
-Na legenda do mapa, toca num tipo para esconder ou mostrar esses pinos.
+## Instalar (por esta ordem)
+1. **Supabase → SQL Editor → New query:** cola o `supabase-migracao.sql` inteiro e carrega em **Run**. Não apaga contas e pode ser corrido as vezes que quiseres. Tem de ser corrido outra vez sempre que recebes uma versão nova.
+2. **Supabase → Authentication → Sign In / Providers:**
+   - **Email:** desliga **Confirm email**.
+   - **Allow anonymous sign-ins:** **liga** (é isto que faz funcionar o modo de convidado).
+   - Opcional mas recomendado: em *Authentication → Attack Protection* ativa um CAPTCHA (Turnstile ou hCaptcha) para impedir robôs de criarem convidados em massa.
+3. **Supabase → Authentication → URL Configuration:** `https://topsbusinesspt-lab.github.io/pianomaps/` em *Site URL* e *Redirect URLs*.
+4. **GitHub:** descompacta o zip, entra na pasta e carrega tudo (incluindo `assets` e `icons`) em *Add file → Upload files → Commit changes*. Abre o site numa janela anónima.
+5. **Conta do dono:** entra (ou cria conta) com o email **franciscodellazaro.eec@gmail.com**.
+
+## Modo de convidado
+Quem toca em "+ Adicionar piano" sem conta vê, além de entrar ou criar conta, o botão **Continuar como convidado**. Recebe um nome **Termo + número** (ex.: Termo48213) e pode **adicionar pianos** (até 5) sem criar conta.
+Um convidado **não pode** confirmar ("Isto é verdade?"), avaliar, comentar nem marcar visitas: isso pede conta (assim ninguém falsifica as 10 confirmações com convidados). Pode criar conta a qualquer momento no menu (**Criar conta**) e **fica com os pianos que já tinha adicionado**.
+Atenção: o convidado vive no navegador. Se terminar sessão ou limpar os dados do navegador sem criar conta, perde o acesso aos pianos que adicionou (eles continuam no mapa).
+Os convidados aparecem com a etiqueta "Convidado" no painel de admin e podem ser eliminados lá.
 
 ## O dono / administrador
-É a conta com o email **franciscodellazaro.eec@gmail.com**. Fica automaticamente com o nome **Francisco Lázaro** (que mais ninguém pode usar) e com o **Painel de admin** no menu da conta. É o servidor que decide isto, a partir do email; não há forma de alguém se tornar admin pelo site.
-Pode: **verificar** qualquer piano (fica verde logo, sem esperar pelos 10 votos) ou remover a verificação, **verificar todos** de uma vez, **editar** (nome, descrição, tipo, posição, foto) e **eliminar** qualquer piano, **eliminar comentários** de qualquer pessoa, **ver todas as contas** (nome, email, data de criação, última entrada, nº de pianos e avaliações), **editar contas** (nome, descrição, remover foto) e **eliminar contas** (os pianos dela ficam no mapa, sem dono).
+É a conta com o email **franciscodellazaro.eec@gmail.com** (decidido pelo servidor, não se pode ativar à mão). Chama-se sempre **Francisco Lázaro**. No **menu da conta** (botão no canto superior direito) aparece **Painel de admin**: verificar pianos (ficam verdes logo), verificar todos, editar e eliminar qualquer piano, apagar comentários, ver todas as contas com email, editar contas e eliminar contas.
+**Se o Painel de admin não aparece ou não funciona:**
+1. Abre o menu da conta e olha para o fundo: deve dizer `Pianomaps · v9 · admin`. Se não tiver `v9`, o site ainda é uma versão antiga em cache (usa uma janela anónima e confirma que fizeste o *Commit changes*).
+2. Se tiver `v9` mas sem `admin`, o menu mostra um aviso a dizer que é a conta do dono mas o admin não está ativo: corre outra vez o `supabase-migracao.sql` (passo 1) e toca em *Tentar de novo*.
+3. Se o email que aparece no menu não for `franciscodellazaro.eec@gmail.com`, estás numa conta diferente.
+4. Se a aba Contas mostrar um erro, o texto do erro diz o que falta (quase sempre: correr o SQL).
 
-> **Importante:** cria a conta do dono LOGO depois de correres o SQL e antes de divulgares o site. Com a confirmação por email desligada, quem se registasse primeiro com esse email ficaria como dono. Depois de a conta existir, ninguém mais a pode criar.
+## Tipos de local
+Piano, **Escola de piano** e **Loja de pianos**, cada um com o seu símbolo no pino (teclas, capelo, saco de loja). Vermelho = por confirmar; verde = confirmado (10 contas disseram "Sim" ou o dono verificou). Na legenda do mapa, toca num tipo para esconder ou mostrar.
 
-## Instalar (por ordem)
-1. **Supabase → SQL Editor → New query:** cola o `supabase-migracao.sql` e carrega em **Run**. Não apaga contas e pode ser corrido mais vezes. Mantém as contas antigas (que pedem uma palavra-passe nova na primeira entrada) e copia os pianos, avaliações e locais visitados antigos.
-2. **Supabase → Authentication:** em *Sign In / Providers → Email* desliga **Confirm email**; em *URL Configuration* mete `https://topsbusinesspt-lab.github.io/pianomaps/` em *Site URL* e *Redirect URLs*.
-3. **GitHub:** descompacta o zip, entra na pasta e carrega tudo (incluindo `assets` e `icons`) em *Add file → Upload files → Commit changes*. Abre o site numa janela anónima.
-4. **Cria já a conta do dono** no site, com o email do dono (ou entra, se já a tinhas). Se for uma conta antiga, vai pedir a palavra-passe nova.
-5. (Opcional) Google e Apple: ver abaixo.
+## Contas antigas
+Não são apagadas. Na primeira entrada, uma conta antiga pede uma **palavra-passe nova** (ecrã "Migração de conta antiga"). Os pianos, avaliações e locais visitados antigos foram copiados.
 
-## Google (grátis)
-1. https://console.cloud.google.com → cria um projeto → **Ecrã de consentimento OAuth** (Externo, nome *Pianomaps*, domínio autorizado `supabase.co`) e **publica a app**.
-2. **Credenciais → ID de cliente OAuth → Aplicação Web**: origem `https://topsbusinesspt-lab.github.io`, redirecionamento `https://oonhxwluuiujuugcqgym.supabase.co/auth/v1/callback`.
-3. Supabase → **Authentication → Sign In / Providers → Google**: liga e cola o ID e o segredo.
+## Google (grátis) e Apple (conta Apple Developer paga, 99 USD/ano)
+Os botões só aparecem depois de ativares cada um em *Supabase → Authentication → Sign In / Providers*.
+**Google:** console.cloud.google.com → projeto → Ecrã de consentimento OAuth (Externo, domínio autorizado `supabase.co`, publicar) → Credenciais → ID de cliente OAuth (Aplicação Web, origem `https://topsbusinesspt-lab.github.io`, redirecionamento `https://oonhxwluuiujuugcqgym.supabase.co/auth/v1/callback`) → cola o ID e o segredo no Supabase.
+**Apple:** developer.apple.com → Identifiers: App ID com *Sign in with Apple* e um Services ID (domínio `oonhxwluuiujuugcqgym.supabase.co`, retorno `https://oonhxwluuiujuugcqgym.supabase.co/auth/v1/callback`) → Keys: chave com *Sign in with Apple* (guarda o `.p8` e o Key ID; o Team ID está no canto superior direito) → `node apple-secret.mjs TEAM_ID KEY_ID SERVICES_ID AuthKey_XXXX.p8` gera o segredo (6 meses) → cola no Supabase.
 
-## Apple (precisa de conta Apple Developer paga, 99 USD/ano)
-1. developer.apple.com → **Identifiers**: cria um **App ID** com *Sign in with Apple* e um **Services ID** (ex.: `com.pianomaps.web`) com domínio `oonhxwluuiujuugcqgym.supabase.co` e retorno `https://oonhxwluuiujuugcqgym.supabase.co/auth/v1/callback`.
-2. **Keys**: cria uma chave com *Sign in with Apple*, descarrega o `.p8` (só uma vez) e anota o Key ID. O Team ID está no canto superior direito.
-3. `node apple-secret.mjs TEAM_ID KEY_ID SERVICES_ID AuthKey_XXXX.p8` gera o segredo (dura 6 meses).
-4. Supabase → **Authentication → Sign In / Providers → Apple**: liga, Client IDs = o Services ID, Secret Key = o segredo gerado.
-Os botões do Google e da Apple só aparecem no site depois de os ativares no Supabase.
+## Música
+31 peças de Chopin, Rachmaninoff, Scriabin, Liszt, Mozart, Bach, Beethoven, Schubert e Debussy do Wikimedia Commons (domínio público ou licenças livres), em streaming. Créditos no botão "Créditos da música" do rádio (canto inferior esquerdo).
 
-## Notas
-- A música vem do Wikimedia Commons (domínio público ou licenças livres); os créditos estão no botão "Créditos da música" do rádio.
-- Os menus do Google, da Apple e do Supabase mudam de vez em quando; se um nome for diferente, procura o equivalente.
+Os menus do Google, da Apple e do Supabase mudam de vez em quando; se um nome for diferente, procura o equivalente.
